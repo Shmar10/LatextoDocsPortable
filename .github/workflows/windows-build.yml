@@ -1,0 +1,55 @@
+name: Build Windows Portable LaTeX→Docs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller
+
+      - name: Download Pandoc (Windows x86_64)
+        shell: pwsh
+        run: |
+          $url = "https://github.com/jgm/pandoc/releases/latest/download/pandoc-3.5-windows-x86_64.zip"
+          Invoke-WebRequest -Uri $url -OutFile pandoc.zip
+          Expand-Archive pandoc.zip -DestinationPath pandoc_unpack
+          # Find pandoc.exe in the expanded tree and copy to portable/pandoc
+          New-Item -ItemType Directory -Force -Path pandoc
+          Get-ChildItem -Path pandoc_unpack -Recurse -Filter pandoc.exe | Select-Object -First 1 | % { Copy-Item $_.FullName pandoc\pandoc.exe }
+
+      - name: Build EXE
+        run: |
+          pyinstaller .\latextodocx_portable.py --name "LaTeXtoDocs" --noconsole --onefile
+          # Assemble portable folder layout
+          mkdir LaTeXtoDocsPortable
+          copy dist\LaTeXtoDocs.exe LaTeXtoDocsPortable\
+          xcopy pandoc LaTeXtoDocsPortable\pandoc\ /E /I
+          echo @echo off > LaTeXtoDocsPortable\Run-LaTeXtoDocs.bat
+          echo start "" "%~dp0LaTeXtoDocs.exe" >> LaTeXtoDocsPortable\Run-LaTeXtoDocs.bat
+
+      - name: Zip portable folder
+        shell: pwsh
+        run: |
+          Compress-Archive -Path LaTeXtoDocsPortable -DestinationPath LaTeXtoDocsPortable.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LaTeXtoDocsPortable
+          path: LaTeXtoDocsPortable.zip
